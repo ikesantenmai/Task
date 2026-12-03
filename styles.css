@@ -668,3 +668,9 @@ body.is-dragging { cursor: grabbing; user-select: none; }
 .board td.placed-cell:has(.placed.is-done),
 .schedule tr.is-done td { background: var(--ok-soft); }
 .calendar-chip.is-done { background: var(--ok-soft); border-color: var(--ok); border-left-color: var(--ok); }
+
+.placed-memo { flex: 1 0 100%; font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; padding-top: 4px; border-top: 1px dashed var(--border); }
+.memo-input { flex: 1 0 100%; font: inherit; font-size: .8rem; padding: 4px 6px; border: 1px solid var(--accent); border-radius: 6px; background: var(--surface); color: var(--text); resize: vertical; }
+.clip-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; padding: 6px 10px; font-size: .85rem; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; }
+.clip-bar[hidden] { display: none; }
+body.is-pasting .board td.drop-cell { cursor: copy; }

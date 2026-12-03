@@ -46,6 +46,9 @@ const el = {
   boardHead: document.getElementById('board-head'),
   board: document.getElementById('board-body'),
   boardStatus: document.getElementById('board-status'),
+  clipBar: document.getElementById('clip-bar'),
+  clipText: document.getElementById('clip-text'),
+  clipCancel: document.getElementById('clip-cancel'),
   doneList: document.getElementById('done-list'),
   doneEmpty: document.getElementById('done-empty'),
   clearPlacements: document.getElementById('clear-placements'),
@@ -328,6 +331,7 @@ function load() {
       due: keyToDate(t.due) ? t.due : '',
       notes: typeof t.notes === 'string' ? t.notes : '',
       done: Boolean(t.done),
+      memo: typeof t.memo === 'string' ? t.memo : '',
     }))
     .sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt);
   loaded.forEach((task, i) => { task.priority = i + 1; });
@@ -347,6 +351,7 @@ function loadEvents() {
       duration: e.allDay ? 0 : clamp(Number(e.duration) || 30, SLOT, MAX_DURATION),
       priority: Number(e.priority) > 0 ? clamp(Number(e.priority), 1, 99) : null,
       done: Boolean(e.done),
+      memo: typeof e.memo === 'string' ? e.memo : '',
     }));
 }
 
@@ -416,6 +421,7 @@ function allBoardItems() {
       duration: task.duration,
       priority: task.priority,
       done: Boolean(task.done),
+      memo: task.memo || '',
     }));
   const eventItems = events.filter((event) => !event.allDay).map((event) => ({
     kind: 'event',
@@ -426,6 +432,7 @@ function allBoardItems() {
     duration: event.duration,
     priority: event.priority || null,
     done: Boolean(event.done),
+    memo: event.memo || '',
   }));
   return placedTasks.concat(eventItems);
 }
@@ -1106,7 +1113,9 @@ function makeAllDayRow() {
     add.className = 'allday-add';
     add.textContent = '＋';
     add.setAttribute('aria-label', t('board.allDayAddAria', { date: labelOfKey(date) }));
-    add.addEventListener('click', () => startAllDayEntry(date));
+    add.addEventListener('click', () => {
+      if (clipboard) pasteAt(date, null); else startAllDayEntry(date);
+    });
     cell.append(add);
 
     row.append(cell);
@@ -1135,8 +1144,17 @@ function makeAllDayChip(event) {
   remove.textContent = '×';
   remove.setAttribute('aria-label', t('event.deleteAria', { name: event.name }));
   remove.addEventListener('click', () => removeEvent(event.id));
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'allday-remove';
+  copy.textContent = '⧉';
+  copy.title = t('board.copy');
+  copy.setAttribute('aria-label', t('board.copyAria', { name: event.name }));
+  copy.addEventListener('click', () => copyItem('event', event.id));
+  chip.append(copy);
   chip.append(remove);
   chip.append(makeDoneCheckbox('event', event));
+  if (event.memo) chip.title = event.memo;
 
   return chip;
 }
@@ -1202,6 +1220,129 @@ function renderDoneList() {
   });
 }
 
+/* ---------- メモ ---------- */
+
+let memoEditingId = null;
+
+function startMemoEdit(id) {
+  memoEditingId = id;
+  render();
+  const input = el.board.querySelector('.memo-input');
+  if (input) input.focus();
+}
+
+function makeMemoEditor(item) {
+  const input = document.createElement('textarea');
+  input.className = 'memo-input';
+  input.rows = 2;
+  input.maxLength = 200;
+  input.value = item.memo;
+  input.placeholder = t('board.memoPlaceholder');
+  input.setAttribute('aria-label', t('board.memoAria', { name: item.name }));
+  input.addEventListener('blur', () => {
+    if (memoEditingId !== item.id) return;
+    memoEditingId = null;
+    const target = (item.kind === 'task' ? tasks : events).find((x) => x.id === item.id);
+    if (target) {
+      target.memo = input.value.trim();
+      if (item.kind === 'task') save(); else saveEvents();
+    }
+    render();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    memoEditingId = null;
+    render();
+  });
+  return input;
+}
+
+/* ---------- コピー＆ペースト ---------- */
+
+let clipboard = null;
+
+function copyItem(kind, id) {
+  const source = (kind === 'task' ? tasks : events).find((x) => x.id === id);
+  if (!source) return;
+  clipboard = {
+    kind,
+    name: source.name,
+    duration: source.duration,
+    allDay: kind === 'event' && Boolean(source.allDay),
+    assignee: source.assignee || '',
+    due: source.due || '',
+    notes: source.notes || '',
+    memo: source.memo || '',
+  };
+  renderClipBar();
+  setBoardStatus(t('board.copied', { name: source.name }));
+}
+
+function clearClipboard() {
+  clipboard = null;
+  renderClipBar();
+}
+
+function renderClipBar() {
+  el.clipBar.hidden = clipboard === null;
+  el.clipText.textContent = clipboard ? t('board.clipText', { name: clipboard.name }) : '';
+  document.body.classList.toggle('is-pasting', clipboard !== null);
+}
+
+/* start が null のときは終日の枠への貼り付け */
+function pasteAt(date, start) {
+  if (!clipboard) return;
+  if ((start === null) !== clipboard.allDay) {
+    setBoardStatus(t(clipboard.allDay ? 'board.pasteAllDayOnly' : 'board.pasteTimedOnly'));
+    return;
+  }
+  if (start !== null) {
+    const issue = placementIssue(clipboard.name, clipboard.kind, null, date, start, clipboard.duration);
+    if (issue) {
+      setBoardStatus(issue);
+      return;
+    }
+  }
+
+  if (clipboard.kind === 'task') {
+    tasks.push({
+      id: newId(''),
+      name: clipboard.name,
+      priority: tasks.length + 1,
+      duration: clipboard.duration,
+      createdAt: Date.now(),
+      placedAt: { date, start },
+      assignee: clipboard.assignee,
+      due: clipboard.due,
+      notes: clipboard.notes,
+      done: false,
+      memo: clipboard.memo,
+    });
+    renumber();
+    save();
+  } else {
+    events.push({
+      id: newId('event-'),
+      name: clipboard.name,
+      date,
+      allDay: clipboard.allDay,
+      start,
+      duration: clipboard.allDay ? 0 : clipboard.duration,
+      priority: null,
+      done: false,
+      memo: clipboard.memo,
+    });
+    saveEvents();
+  }
+  render();
+  setBoardStatus(t('board.pasted', {
+    name: clipboard.name,
+    date: labelOfKey(date),
+    time: start === null ? t('board.allDay') : formatTime(start),
+  }));
+}
+
 function makeBoardCell(item, span) {
   const cell = document.createElement('td');
   cell.className = 'placed-cell' + (item.date === todayKey() ? ' is-today' : '');
@@ -1237,6 +1378,10 @@ function makeBoardCell(item, span) {
 
   const actions = document.createElement('div');
   actions.className = 'placed-actions';
+  actions.append(
+    makeButton(t('board.memo'), () => startMemoEdit(item.id), t('board.memoAria', { name: item.name })),
+    makeButton(t('board.copy'), () => copyItem(item.kind, item.id), t('board.copyAria', { name: item.name }))
+  );
   if (item.kind === 'event') {
     actions.append(
       makeButton(t('common.edit'), () => startEventEdit(item.id), t('event.editAria', { name: item.name })),
@@ -1248,6 +1393,11 @@ function makeBoardCell(item, span) {
 
   block.append(makeDragHandle(item.kind, item.id, item.name, block), body, actions);
   block.append(makeDoneCheckbox(item.kind, item));
+  if (memoEditingId === item.id) {
+    block.append(makeMemoEditor(item));
+  } else if (item.memo) {
+    block.append(makeSpan(`${t('board.memo')}：${item.memo}`, 'placed-memo'));
+  }
   cell.append(block);
   return cell;
 }
@@ -1263,6 +1413,10 @@ function makeDropCell(date, start, isToday) {
    * （ドラッグ直後に合成されるクリックは無視する） */
   cell.addEventListener('click', () => {
     if (dragState || Date.now() - dragEndedAt < 400) return;
+    if (clipboard) {
+      pasteAt(date, start);
+      return;
+    }
     el.eventDay.value = date;
     el.eventStart.value = String(start);
     el.eventName.focus();
@@ -2686,3 +2840,8 @@ fillSelectOptions();
 resetEventForm();
 resetForm();
 render();
+
+el.clipCancel.addEventListener('click', clearClipboard);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && clipboard) clearClipboard();
+});
