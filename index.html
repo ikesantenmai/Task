@@ -171,6 +171,10 @@
     <p class="empty" id="board-status" role="status" aria-live="polite"></p>
 
     <h3 class="done-heading" data-i18n="done.heading"></h3>
+    <div class="done-actions" id="done-actions" hidden>
+      <label class="done-all"><input type="checkbox" id="done-all"> <span data-i18n="done.selectAll"></span></label>
+      <button type="button" class="btn ghost btn-small danger" id="done-delete" disabled></button>
+    </div>
     <ul class="done-list" id="done-list"></ul>
     <p class="empty" id="done-empty" data-i18n="done.empty"></p>
   </section>

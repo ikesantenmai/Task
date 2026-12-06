@@ -674,3 +674,9 @@ body.is-dragging { cursor: grabbing; user-select: none; }
 .clip-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; padding: 6px 10px; font-size: .85rem; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; }
 .clip-bar[hidden] { display: none; }
 body.is-pasting .board td.drop-cell { cursor: copy; }
+
+.done-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 6px; }
+.done-actions[hidden] { display: none; }
+.done-all { display: inline-flex; align-items: center; gap: 4px; font-size: .85rem; }
+.done-item input[type=checkbox], .done-all input { accent-color: var(--ok); }
+.done-item { align-items: center; }
