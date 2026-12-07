@@ -51,6 +51,9 @@ const el = {
   clipCancel: document.getElementById('clip-cancel'),
   doneList: document.getElementById('done-list'),
   doneEmpty: document.getElementById('done-empty'),
+  doneActions: document.getElementById('done-actions'),
+  doneAll: document.getElementById('done-all'),
+  doneDelete: document.getElementById('done-delete'),
   clearPlacements: document.getElementById('clear-placements'),
   lead: document.getElementById('lead'),
   scheduleHeading: document.getElementById('schedule-heading'),
@@ -1196,28 +1199,74 @@ function setItemDone(kind, id, done) {
   render();
 }
 
+/* 完了一覧で選択中の項目（"task:ID" / "event:ID"） */
+const doneSelected = new Set();
+
 function renderDoneList() {
   el.doneList.textContent = '';
   const done = tasks
     .filter((task) => task.done && task.placedAt !== null)
-    .map((task) => ({ name: task.name, date: task.placedAt.date, start: task.placedAt.start, duration: task.duration }))
+    .map((task) => ({ key: `task:${task.id}`, name: task.name, date: task.placedAt.date, start: task.placedAt.start, duration: task.duration }))
     .concat(events.filter((event) => event.done).map((event) => ({
-      name: event.name, date: event.date, start: event.allDay ? null : event.start, duration: event.duration,
+      key: `event:${event.id}`, name: event.name, date: event.date, start: event.allDay ? null : event.start, duration: event.duration,
     })))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.start ?? -1) - (b.start ?? -1)));
+  const keys = new Set(done.map((entry) => entry.key));
+  doneSelected.forEach((key) => { if (!keys.has(key)) doneSelected.delete(key); });
+
   el.doneEmpty.hidden = done.length > 0;
+  el.doneActions.hidden = done.length === 0;
+  el.doneAll.checked = done.length > 0 && doneSelected.size === done.length;
+  el.doneDelete.disabled = doneSelected.size === 0;
+  el.doneDelete.textContent = t('done.deleteSelected', { n: doneSelected.size });
+
   done.forEach((entry) => {
     const item = document.createElement('li');
     item.className = 'done-item';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = doneSelected.has(entry.key);
+    box.setAttribute('aria-label', t('done.selectAria', { name: entry.name }));
+    box.addEventListener('change', () => {
+      if (box.checked) doneSelected.add(entry.key); else doneSelected.delete(entry.key);
+      renderDoneList();
+    });
     const when = entry.start === null
       ? t('board.allDay')
       : t('time.range', { from: formatTime(entry.start), to: formatTime(entry.start + entry.duration) });
     item.append(
+      box,
       makeSpan(entry.name, 'done-name'),
       makeSpan(`${labelOfKey(entry.date)} ${when}`, 'placed-meta')
     );
     el.doneList.append(item);
   });
+}
+
+function deleteSelectedDone() {
+  if (doneSelected.size === 0) return;
+  if (!window.confirm(t('done.confirmDelete', { n: doneSelected.size }))) return;
+  const taskIds = new Set();
+  const eventIds = new Set();
+  doneSelected.forEach((key) => {
+    const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+    (kind === 'task' ? taskIds : eventIds).add(id);
+  });
+  const count = doneSelected.size;
+  doneSelected.clear();
+  if (taskIds.size) {
+    tasks = tasks.filter((task) => !taskIds.has(task.id));
+    renumber();
+    if (taskIds.has(editingId)) resetForm();
+    save();
+  }
+  if (eventIds.size) {
+    events = events.filter((event) => !eventIds.has(event.id));
+    if (eventIds.has(editingEventId)) resetEventForm();
+    saveEvents();
+  }
+  render();
+  setBoardStatus(t('done.deleted', { n: count }));
 }
 
 /* ---------- メモ ---------- */
@@ -2845,3 +2894,14 @@ el.clipCancel.addEventListener('click', clearClipboard);
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && clipboard) clearClipboard();
 });
+
+el.doneAll.addEventListener('change', () => {
+  if (el.doneAll.checked) {
+    tasks.forEach((task) => { if (task.done && task.placedAt !== null) doneSelected.add(`task:${task.id}`); });
+    events.forEach((event) => { if (event.done) doneSelected.add(`event:${event.id}`); });
+  } else {
+    doneSelected.clear();
+  }
+  renderDoneList();
+});
+el.doneDelete.addEventListener('click', deleteSelectedDone);
